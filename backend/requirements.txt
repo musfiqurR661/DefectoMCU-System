@@ -1,7 +1,0 @@
-fastapi
-uvicorn
-ultralytics
-torch
-python-multipart
-pillow
-gunicorn

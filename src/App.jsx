@@ -18,6 +18,8 @@ import {
   Wifi,
 } from 'lucide-react';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+
 const DefectoMCUDashboardLight = () => {
   const [systemState, setSystemState] = useState('idle');
   const [selectedImage, setSelectedImage] = useState(null);
@@ -134,7 +136,7 @@ const DefectoMCUDashboardLight = () => {
       formData.append('file', file);
 
       try {
-        const response = await fetch('https://mrt661-defectomcu-api.hf.space/predict', {
+        const response = await fetch(`${API_BASE_URL}/predict`, {
           method: 'POST',
           body: formData,
         });
