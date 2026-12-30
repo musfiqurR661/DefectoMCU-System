@@ -1,18 +1,83 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@400;500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif;
-  color: #1f2937;
-  background: #edf4e8;
+:root {
+  --bg-base: #0b1120;
+  --bg-panel: #131c2e;
+  --bg-elevated: #1b263b;
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --accent-emerald: #22c55e;
+  --accent-rose: #ef4444;
+  --accent-amber: #f59e0b;
 }
 
-/* Custom Scrollbar Styles */
+@layer base {
+  body {
+    font-family: 'Fira Sans', system-ui, -apple-system, sans-serif;
+    color: #f8fafc;
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(34, 197, 94, 0.11), transparent),
+      radial-gradient(ellipse 60% 40% at 100% 0%, rgba(56, 189, 248, 0.08), transparent);
+  }
+
+  button:focus-visible,
+  label:focus-visible,
+  input:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+  }
+}
+
+@keyframes scan-beam {
+  0% {
+    top: 0%;
+  }
+  100% {
+    top: 100%;
+  }
+}
+
 @layer utilities {
-  .custom-scrollbar::-webkit-scrollbar { width: 8px; }
-  .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
-  .custom-scrollbar::-webkit-scrollbar-thumb { background: #8fa6b3; border-radius: 8px; }
+  .animate-scan-beam {
+    animation: scan-beam 1.6s linear infinite;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.45);
+    border-radius: 9999px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 9999px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.55);
+  }
+
+  .viewport-grid {
+    background-image:
+      linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-scan-beam,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-spin {
+    animation: none !important;
+  }
 }
