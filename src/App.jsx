@@ -53,8 +53,8 @@ const RESULT_META = {
     canvasColor: '#d52f2f',
   },
   mixed: {
-    badge: 'FAIL',
-    subtitle: 'Mixed Result — Defect Found',
+    badge: 'MIXED',
+    subtitle: 'Defect Found — Board Failed QC',
     textColor: 'text-red-600',
     cardClass: 'border-red-400 bg-[#fff1f1]',
     pillClass: 'bg-red-100 text-red-700',
