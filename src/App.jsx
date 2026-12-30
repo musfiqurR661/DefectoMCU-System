@@ -74,7 +74,7 @@ const App = () => {
 
     setTimeout(async () => {
       setSystemState('analyzing');
-      showNotification('Sending to Neural Engine (best.pt)...');
+      showNotification('Sending to Neural Engine...');
 
       const formData = new FormData();
       formData.append('file', file);

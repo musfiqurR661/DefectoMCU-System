@@ -164,17 +164,39 @@ export const groupDetectionsForLabels = (allDetections = [], currentResult = nul
   }));
 
   const goodAnchorsRaw = normalized.filter((d) => !d.isDefect);
-  const boardDefectAnchorsRaw = normalized.filter((d) => d.isDefect && isWholeBoardDefect(d.class));
-  const partDefects = normalized.filter((d) => d.isDefect && !isWholeBoardDefect(d.class));
+  const allDefects = normalized.filter((d) => d.isDefect);
 
-  // 1. Build physical board anchors by deduplicating overlapping whole-board boxes
+  // If the frame contains only defect detections (a single defective component/board
+  // with one or multiple damages), combine all of its defects into ONE single label.
+  if (goodAnchorsRaw.length === 0 && allDefects.length > 0) {
+    const defectSummary = summarizeDefects(allDefects);
+    const topDefect = defectSummary[0];
+    return [
+      {
+        title: defectSummary.length === 1 ? topDefect.className : 'Defective Component',
+        confidence: topDefect.confidence,
+        isDefect: true,
+        isFallback: false,
+        defectSummary,
+        totalDefectBoxes: allDefects.length,
+        sortY: 0,
+        sortX: 0,
+      },
+    ];
+  }
+
+  const boardDefectAnchorsRaw = allDefects.filter((d) => isWholeBoardDefect(d.class));
+  const partDefects = allDefects.filter((d) => !isWholeBoardDefect(d.class));
+
+  // 1. Build physical board anchors by deduplicating overlapping/nearby whole-board boxes
   const boardAnchors = [];
   const addOrMergeAnchor = (det, kind) => {
     const match = boardAnchors.find((anchor) => {
       const iou = rectIoU(anchor.rect, det.rect);
       const containA = containmentRatio(det.rect, anchor.rect);
       const containB = containmentRatio(anchor.rect, det.rect);
-      return iou >= 0.35 || containA >= 0.65 || containB >= 0.65;
+      const sameDefectBoard = kind === 'defect' && anchor.defects.length > 0 && rectGap(anchor.rect, det.rect) <= 12;
+      return iou >= 0.25 || containA >= 0.5 || containB >= 0.5 || sameDefectBoard;
     });
 
     if (match) {
@@ -197,11 +219,13 @@ export const groupDetectionsForLabels = (allDetections = [], currentResult = nul
   boardDefectAnchorsRaw.forEach((d) => addOrMergeAnchor(d, 'defect'));
   goodAnchorsRaw.forEach((d) => addOrMergeAnchor(d, 'good'));
 
-  // 2. Attach component-level defects to their enclosing/overlapping physical board anchor
+  const defectAnchors = boardAnchors.filter((a) => a.defects.length > 0);
+
+  // 2. Attach component-level defects to their enclosing/nearest physical board anchor
   const unassignedPartDefects = [];
   partDefects.forEach((det) => {
     let bestAnchor = null;
-    let bestScore = 0;
+    let bestScore = -Infinity;
 
     boardAnchors.forEach((anchor) => {
       const contain = containmentRatio(det.rect, anchor.rect);
@@ -214,14 +238,14 @@ export const groupDetectionsForLabels = (allDetections = [], currentResult = nul
       const hasBoardDamage = anchor.defects.length > 0;
       const gap = rectGap(det.rect, anchor.rect);
 
-      // Strict containment for Good_* anchors so separate nearby boards don't falsely merge;
-      // slightly more tolerant margin (5%) for Board_Damage anchors (e.g. edge pins/ports).
+      // Strict containment for Good_* anchors so separate nearby boards stay distinct;
+      // generous margin for Board_Damage anchors (or attach directly when only 1 defective board anchor exists).
       const qualifies = hasBoardDamage
-        ? (contain >= 0.25 || centerInside || gap <= 5)
+        ? (contain >= 0.2 || centerInside || gap <= 22 || defectAnchors.length === 1)
         : (contain >= 0.45 || centerInside);
 
       if (qualifies) {
-        const score = contain + (centerInside ? 1 : 0) + (hasBoardDamage ? 0.2 : 0) - gap * 0.01;
+        const score = contain + (centerInside ? 2 : 0) + (hasBoardDamage ? 0.5 : 0) - gap * 0.02;
         if (score > bestScore) {
           bestScore = score;
           bestAnchor = anchor;
@@ -261,7 +285,7 @@ export const groupDetectionsForLabels = (allDetections = [], currentResult = nul
           const gap = rectGap(curr.rect, other.rect);
           const maxBoxDim = Math.max(curr.rect.w, curr.rect.h, other.rect.w, other.rect.h);
           const threshold = avgAnchorDim !== null
-            ? Math.max(12, avgAnchorDim * 0.55)
+            ? Math.max(18, avgAnchorDim * 0.85)
             : Math.max(18, maxBoxDim * 2.5);
 
           if (gap <= threshold) {

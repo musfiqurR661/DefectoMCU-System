@@ -1,7 +1,5 @@
 import { groupDetectionsForLabels } from './inspectionHelpers';
 
-const MAX_VISIBLE_DEFECT_LINES = 5;
-
 const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resultMeta) => {
   const isFallback = item.isFallback;
   const isDefect = item.isDefect;
@@ -14,12 +12,12 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
     ? (resultMeta?.badge || 'UNKNOWN')
     : isDefect
       ? 'DEFECTIVE'
-      : 'PASS';
+      : 'NON-DEFECTIVE';
   const qcStatusText = isFallback
     ? (currentResult.status || 'NO BOARD DETECTED')
     : isDefect
       ? `Failed QC — ${item.totalDefectBoxes} Defect${item.totalDefectBoxes === 1 ? '' : 's'} Found`
-      : 'Passed QC — Good Component';
+      : 'No Defects Found — Good Component';
 
   // Outer dashed cut guide
   ctx.save();
@@ -69,9 +67,11 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
   ctx.stroke();
 
   // Big status badge & max confidence
-  ctx.font = '800 38px "Fira Sans", sans-serif';
+  ctx.font = badgeText.length > 10
+    ? '800 30px "Fira Sans", sans-serif'
+    : '800 38px "Fira Sans", sans-serif';
   ctx.fillStyle = accentColor;
-  ctx.fillText(badgeText, contentX, y + 116);
+  ctx.fillText(badgeText, contentX, y + 114);
 
   if (!isFallback) {
     ctx.fillStyle = '#334155';
@@ -90,17 +90,14 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
   ctx.font = '600 13px "Fira Sans", sans-serif';
   ctx.fillText(`Status: ${qcStatusText}`, contentX, y + 170);
 
-  // Defect breakdown list for defective boards
+  // Defect breakdown list for defective boards (shows ALL defects on this component)
   if (isDefect && item.defectSummary.length > 0) {
-    const visibleDefects = item.defectSummary.slice(0, MAX_VISIBLE_DEFECT_LINES);
-    const hiddenCount = item.defectSummary.length - visibleDefects.length;
-
     ctx.fillStyle = '#64748b';
     ctx.font = '700 11px "Fira Sans", sans-serif';
     ctx.fillText('DETECTED DAMAGES:', contentX, y + 196);
 
     let lineY = y + 216;
-    visibleDefects.forEach((def) => {
+    item.defectSummary.forEach((def) => {
       const countSuffix = def.count > 1 ? ` (×${def.count})` : '';
       ctx.fillStyle = '#b91c1c';
       ctx.font = '600 13px "Fira Sans", sans-serif';
@@ -114,12 +111,6 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
 
       lineY += 20;
     });
-
-    if (hiddenCount > 0) {
-      ctx.fillStyle = '#64748b';
-      ctx.font = '600 12px "Fira Sans", sans-serif';
-      ctx.fillText(`+ ${hiddenCount} more damage type${hiddenCount === 1 ? '' : 's'}`, contentX + 4, lineY);
-    }
   }
 
   // Bottom footer bar & deterministic barcode
@@ -164,15 +155,11 @@ export const downloadComponentLabelSheet = ({
   const defectiveCardCount = labelItems.filter((item) => item.isDefect).length;
   const goodCardCount = labelItems.filter((item) => !item.isDefect && !item.isFallback).length;
 
-  // Compute uniform card height tall enough for the card with the most defect lines
-  const maxLines = labelItems.reduce((max, item) => {
-    const lines = Math.min(MAX_VISIBLE_DEFECT_LINES, item.defectSummary?.length || 0)
-      + ((item.defectSummary?.length || 0) > MAX_VISIBLE_DEFECT_LINES ? 1 : 0);
-    return Math.max(max, lines);
-  }, 0);
+  // Compute uniform card height tall enough for ALL defect lines on the largest card
+  const maxLines = labelItems.reduce((max, item) => Math.max(max, item.defectSummary?.length || 0), 0);
 
   const cardW = 500;
-  const cardH = maxLines > 0 ? Math.max(276, 250 + maxLines * 20) : 256;
+  const cardH = maxLines > 0 ? Math.max(276, 246 + maxLines * 20) : 256;
   const padding = 28;
   const gap = 28;
   const cols = labelItems.length === 1 ? 1 : 2;

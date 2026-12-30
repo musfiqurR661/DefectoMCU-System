@@ -14,7 +14,7 @@ const StatsStrip = ({ stats, defectRate }) => {
 
       <div className="rounded-xl border border-emerald-500/30 bg-surface-panel/90 px-3.5 py-3 shadow-md">
         <p className="truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-          Passed
+          Non-Defective
         </p>
         <p className="mt-1 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
           {stats.passed}

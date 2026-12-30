@@ -25,8 +25,8 @@ export const SYSTEM_STATUS_META = {
 
 export const RESULT_META = {
   good: {
-    badge: 'PASS',
-    subtitle: 'Board Passed Inspection',
+    badge: 'NON-DEFECTIVE',
+    subtitle: 'No Defects Found — Board Clear',
     textColor: 'text-emerald-400',
     cardClass: 'border-emerald-500/40 bg-emerald-950/25',
     hudClass: 'border-emerald-500/40 bg-slate-950/90',

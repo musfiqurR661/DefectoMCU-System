@@ -38,7 +38,7 @@ const InspectionResultCard = ({
         <>
           <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <div className={`text-3xl font-extrabold tracking-tight ${resultMeta.textColor}`}>
+              <div className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${resultMeta.textColor}`}>
                 {resultMeta.badge}
               </div>
               <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-300">

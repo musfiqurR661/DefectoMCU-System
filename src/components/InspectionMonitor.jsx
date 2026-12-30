@@ -130,7 +130,7 @@ const InspectionMonitor = ({
             <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
               Inspection Result
             </p>
-            <p className={`mt-0.5 text-2xl font-extrabold tracking-tight ${resultMeta.textColor}`}>
+            <p className={`mt-0.5 text-xl font-extrabold tracking-tight sm:text-2xl ${resultMeta.textColor}`}>
               {resultMeta.badge}
             </p>
             <p className="text-xs font-medium text-slate-300">{resultMeta.subtitle}</p>
