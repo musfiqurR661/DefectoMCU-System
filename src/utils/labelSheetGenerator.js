@@ -1,3 +1,7 @@
+import { groupDetectionsForLabels } from './inspectionHelpers';
+
+const MAX_VISIBLE_DEFECT_LINES = 5;
+
 const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resultMeta) => {
   const isFallback = item.isFallback;
   const isDefect = item.isDefect;
@@ -14,7 +18,7 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
   const qcStatusText = isFallback
     ? (currentResult.status || 'NO BOARD DETECTED')
     : isDefect
-      ? 'Failed QC — Defect Detected'
+      ? `Failed QC — ${item.totalDefectBoxes} Defect${item.totalDefectBoxes === 1 ? '' : 's'} Found`
       : 'Passed QC — Good Component';
 
   // Outer dashed cut guide
@@ -41,53 +45,96 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
 
   // Header row
   ctx.fillStyle = '#1f2937';
-  ctx.font = '700 20px "Fira Sans", sans-serif';
-  ctx.fillText('DefectoMCU Inspection Label', contentX, y + 36);
+  ctx.font = '700 19px "Fira Sans", sans-serif';
+  ctx.fillText('DefectoMCU Inspection Label', contentX, y + 34);
 
   ctx.fillStyle = '#64748b';
   ctx.font = '700 14px "Fira Code", monospace';
   const counterText = `#${index + 1} / ${total}`;
   const counterWidth = ctx.measureText(counterText).width;
-  ctx.fillText(counterText, rightX - counterWidth, y + 35);
+  ctx.fillText(counterText, rightX - counterWidth, y + 34);
 
   // ID & timestamp
   ctx.fillStyle = '#475569';
-  ctx.font = '600 13px "Fira Code", monospace';
+  ctx.font = '600 12px "Fira Code", monospace';
   const itemId = total > 1 ? `${currentResult.id}-${index + 1}` : currentResult.id;
-  ctx.fillText(`ID: ${itemId}   |   Time: ${currentResult.timestamp}`, contentX, y + 64);
+  ctx.fillText(`ID: ${itemId}   |   Time: ${currentResult.timestamp}`, contentX, y + 58);
 
   // Divider line
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(contentX, y + 78);
-  ctx.lineTo(rightX, y + 78);
+  ctx.moveTo(contentX, y + 70);
+  ctx.lineTo(rightX, y + 70);
   ctx.stroke();
 
-  // Big status badge
-  ctx.font = '800 42px "Fira Sans", sans-serif';
+  // Big status badge & max confidence
+  ctx.font = '800 38px "Fira Sans", sans-serif';
   ctx.fillStyle = accentColor;
-  ctx.fillText(badgeText, contentX, y + 132);
+  ctx.fillText(badgeText, contentX, y + 116);
 
-  // Component details
-  ctx.fillStyle = '#1f2937';
-  ctx.font = '700 17px "Fira Sans", sans-serif';
-  ctx.fillText(`Component: ${item.className}`, contentX, y + 170);
+  if (!isFallback) {
+    ctx.fillStyle = '#334155';
+    ctx.font = '700 14px "Fira Code", monospace';
+    const confText = `${item.confidence}% CONF`;
+    const confW = ctx.measureText(confText).width;
+    ctx.fillText(confText, rightX - confW, y + 112);
+  }
 
-  ctx.fillStyle = '#334155';
-  ctx.font = '600 14px "Fira Sans", sans-serif';
-  ctx.fillText(`Status: ${qcStatusText}`, contentX, y + 198);
-  ctx.fillText(
-    isFallback ? 'Detections: 0' : `Confidence: ${item.confidence}%`,
-    contentX,
-    y + 222,
-  );
+  // Component / Board title & QC status
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 16px "Fira Sans", sans-serif';
+  ctx.fillText(`Component: ${item.title}`, contentX, y + 148);
 
-  // Deterministic barcode visual at bottom-right
-  const seedStr = `${itemId}-${item.className}`;
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 13px "Fira Sans", sans-serif';
+  ctx.fillText(`Status: ${qcStatusText}`, contentX, y + 170);
+
+  // Defect breakdown list for defective boards
+  if (isDefect && item.defectSummary.length > 0) {
+    const visibleDefects = item.defectSummary.slice(0, MAX_VISIBLE_DEFECT_LINES);
+    const hiddenCount = item.defectSummary.length - visibleDefects.length;
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '700 11px "Fira Sans", sans-serif';
+    ctx.fillText('DETECTED DAMAGES:', contentX, y + 196);
+
+    let lineY = y + 216;
+    visibleDefects.forEach((def) => {
+      const countSuffix = def.count > 1 ? ` (×${def.count})` : '';
+      ctx.fillStyle = '#b91c1c';
+      ctx.font = '600 13px "Fira Sans", sans-serif';
+      ctx.fillText(`• ${def.className}${countSuffix}`, contentX + 4, lineY);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 12px "Fira Code", monospace';
+      const pctText = `${def.confidence}%`;
+      const pctW = ctx.measureText(pctText).width;
+      ctx.fillText(pctText, rightX - pctW, lineY);
+
+      lineY += 20;
+    });
+
+    if (hiddenCount > 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 12px "Fira Sans", sans-serif';
+      ctx.fillText(`+ ${hiddenCount} more damage type${hiddenCount === 1 ? '' : 's'}`, contentX + 4, lineY);
+    }
+  }
+
+  // Bottom footer bar & deterministic barcode
+  const footerY = y + h - 42;
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(contentX, footerY - 8);
+  ctx.lineTo(rightX, footerY - 8);
+  ctx.stroke();
+
+  const seedStr = `${itemId}-${item.title}-${item.totalDefectBoxes}`;
   let barX = rightX - 110;
-  const barY = y + 234;
-  const barH = 28;
+  const barY = footerY;
+  const barH = 26;
   ctx.fillStyle = '#1e293b';
   for (let i = 0; i < 26; i += 1) {
     const code = seedStr.charCodeAt(i % seedStr.length);
@@ -101,34 +148,31 @@ const drawLabelCard = (ctx, x, y, w, h, item, index, total, currentResult, resul
 
   ctx.fillStyle = '#64748b';
   ctx.font = '600 11px "Fira Code", monospace';
-  ctx.fillText(itemId, contentX, y + 256);
+  ctx.fillText(itemId, contentX, footerY + 18);
 };
 
 export const downloadComponentLabelSheet = ({
   currentResult,
   resultMeta,
-  defectDetections,
-  goodDetections,
+  labelGroups,
+  allDetections = [],
 }) => {
-  const orderedDetections = [...defectDetections, ...goodDetections];
-  const labelItems = orderedDetections.length > 0
-    ? orderedDetections.map((det) => ({
-        className: det.class,
-        confidence: det.confidence,
-        isDefect: det.is_defect ?? det.color !== 'green',
-        isFallback: false,
-      }))
-    : [
-        {
-          className: currentResult.details || 'No_PCB_Detected',
-          confidence: currentResult.confidence || 0,
-          isDefect: false,
-          isFallback: true,
-        },
-      ];
+  const labelItems = labelGroups && labelGroups.length > 0
+    ? labelGroups
+    : groupDetectionsForLabels(allDetections, currentResult);
+
+  const defectiveCardCount = labelItems.filter((item) => item.isDefect).length;
+  const goodCardCount = labelItems.filter((item) => !item.isDefect && !item.isFallback).length;
+
+  // Compute uniform card height tall enough for the card with the most defect lines
+  const maxLines = labelItems.reduce((max, item) => {
+    const lines = Math.min(MAX_VISIBLE_DEFECT_LINES, item.defectSummary?.length || 0)
+      + ((item.defectSummary?.length || 0) > MAX_VISIBLE_DEFECT_LINES ? 1 : 0);
+    return Math.max(max, lines);
+  }, 0);
 
   const cardW = 500;
-  const cardH = 276;
+  const cardH = maxLines > 0 ? Math.max(276, 250 + maxLines * 20) : 256;
   const padding = 28;
   const gap = 28;
   const cols = labelItems.length === 1 ? 1 : 2;
@@ -154,7 +198,7 @@ export const downloadComponentLabelSheet = ({
     ctx.fillStyle = '#475569';
     ctx.font = '600 14px "Fira Code", monospace';
     ctx.fillText(
-      `Overall: ${resultMeta?.badge || currentResult.status} | Defective: ${defectDetections.length} | Good: ${goodDetections.length} | Time: ${currentResult.timestamp}`,
+      `Overall: ${resultMeta?.badge || currentResult.status} | Defective: ${defectiveCardCount} | Good: ${goodCardCount} | Time: ${currentResult.timestamp}`,
       padding,
       padding + 44,
     );

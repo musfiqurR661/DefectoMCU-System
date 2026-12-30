@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { API_BASE_URL, RESULT_META } from './constants/inspection';
-import { getResultType, splitDetections } from './utils/inspectionHelpers';
+import { getResultType, groupDetectionsForLabels, splitDetections } from './utils/inspectionHelpers';
 import { exportLogsToCSV } from './utils/csvExport';
 import { downloadComponentLabelSheet } from './utils/labelSheetGenerator';
 import { useBoardFrame } from './hooks/useBoardFrame';
@@ -35,6 +35,7 @@ const App = () => {
   const defectRate = inspectedBoards > 0 ? ((stats.defective / inspectedBoards) * 100).toFixed(1) : '0.0';
 
   const { allDetections, defectDetections, goodDetections } = splitDetections(currentResult);
+  const labelGroups = currentResult ? groupDetectionsForLabels(allDetections, currentResult) : [];
   const resultType = getResultType(currentResult);
   const resultMeta = resultType ? (RESULT_META[resultType] || RESULT_META.error) : null;
 
@@ -148,8 +149,8 @@ const App = () => {
     const labelCount = downloadComponentLabelSheet({
       currentResult,
       resultMeta,
-      defectDetections,
-      goodDetections,
+      labelGroups,
+      allDetections,
     });
 
     showNotification(
@@ -184,7 +185,7 @@ const App = () => {
             onReset={handleReset}
             onDownloadLabel={handleDownloadLabel}
             systemState={systemState}
-            detectionCount={allDetections.length}
+            detectionCount={labelGroups.length}
           />
         </section>
 
