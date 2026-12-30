@@ -20,12 +20,73 @@ import {
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 
+const getResultType = (result) => {
+  if (!result) return null;
+  if (result.result_type) return result.result_type;
+  if (result.color === 'green') return 'good';
+  if (result.color === 'yellow' || result.status === 'UNKNOWN') return 'unknown';
+  if (result.status === 'SYSTEM ERROR') return 'error';
+  const all = result.all_detections || [];
+  const hasGood = all.some((d) => d.color === 'green');
+  const hasDefect = all.some((d) => d.color !== 'green');
+  if (hasGood && hasDefect) return 'mixed';
+  return 'defective';
+};
+
+const RESULT_META = {
+  good: {
+    badge: 'PASS',
+    subtitle: 'Board Passed Inspection',
+    textColor: 'text-green-600',
+    cardClass: 'border-green-400 bg-[#eefaf1]',
+    pillClass: 'bg-green-100 text-green-700',
+    barClass: 'bg-green-500',
+    canvasColor: '#1b8f45',
+  },
+  defective: {
+    badge: 'DEFECTIVE',
+    subtitle: 'Defect Detected — Board Failed QC',
+    textColor: 'text-red-600',
+    cardClass: 'border-red-400 bg-[#fff1f1]',
+    pillClass: 'bg-red-100 text-red-700',
+    barClass: 'bg-red-500',
+    canvasColor: '#d52f2f',
+  },
+  mixed: {
+    badge: 'FAIL',
+    subtitle: 'Mixed Result — Defect Found',
+    textColor: 'text-red-600',
+    cardClass: 'border-red-400 bg-[#fff1f1]',
+    pillClass: 'bg-red-100 text-red-700',
+    barClass: 'bg-red-500',
+    canvasColor: '#d52f2f',
+  },
+  unknown: {
+    badge: 'UNKNOWN',
+    subtitle: 'No Board Detected in Frame',
+    textColor: 'text-amber-600',
+    cardClass: 'border-amber-400 bg-[#fffbeb]',
+    pillClass: 'bg-amber-100 text-amber-800',
+    barClass: 'bg-amber-500',
+    canvasColor: '#b45309',
+  },
+  error: {
+    badge: 'ERROR',
+    subtitle: 'System / Inference Error',
+    textColor: 'text-red-600',
+    cardClass: 'border-red-400 bg-[#fff1f1]',
+    pillClass: 'bg-red-100 text-red-700',
+    barClass: 'bg-red-500',
+    canvasColor: '#d52f2f',
+  },
+};
+
 const DefectoMCUDashboardLight = () => {
   const [systemState, setSystemState] = useState('idle');
   const [selectedImage, setSelectedImage] = useState(null);
   const [currentResult, setCurrentResult] = useState(null);
   const [logs, setLogs] = useState([]);
-  const [stats, setStats] = useState({ total: 0, passed: 0, defective: 0 });
+  const [stats, setStats] = useState({ total: 0, passed: 0, defective: 0, unknown: 0 });
   const [notification, setNotification] = useState(null);
   const [verificationStatus, setVerificationStatus] = useState(null);
 
@@ -34,9 +95,13 @@ const DefectoMCUDashboardLight = () => {
   const boardImageRef = useRef(null);
   const [boardFrame, setBoardFrame] = useState({ left: 0, top: 0, width: 0, height: 0 });
 
-  const defectRate = stats.total > 0 ? ((stats.defective / stats.total) * 100).toFixed(1) : '0.0';
+  const inspectedBoards = stats.passed + stats.defective;
+  const defectRate = inspectedBoards > 0 ? ((stats.defective / inspectedBoards) * 100).toFixed(1) : '0.0';
   const detections = currentResult?.all_detections || [];
-  const resultIsGood = currentResult?.color === 'green';
+  const defectDetections = currentResult?.defect_detections || detections.filter((d) => (d.is_defect ?? d.color !== 'green'));
+  const goodDetections = currentResult?.good_detections || detections.filter((d) => !(d.is_defect ?? d.color !== 'green'));
+  const resultType = getResultType(currentResult);
+  const resultMeta = resultType ? (RESULT_META[resultType] || RESULT_META.error) : null;
 
   const updateBoardFrame = () => {
     if (!boardFrameRef.current || !boardImageRef.current) return;
@@ -113,15 +178,23 @@ const DefectoMCUDashboardLight = () => {
     setCurrentResult(resultData);
     setSystemState('result');
 
-    const isGood = resultData.color === 'green';
+    const type = getResultType(resultData);
+    const isGood = type === 'good';
+    const isDefective = type === 'defective' || type === 'mixed';
+    const isUnknown = type === 'unknown';
+
     setStats((prev) => ({
       total: prev.total + 1,
       passed: isGood ? prev.passed + 1 : prev.passed,
-      defective: !isGood ? prev.defective + 1 : prev.defective,
+      defective: isDefective ? prev.defective + 1 : prev.defective,
+      unknown: isUnknown ? prev.unknown + 1 : prev.unknown,
     }));
 
     setLogs((prev) => [resultData, ...prev]);
-    showNotification(`Inspection Complete: ${resultData.status} (${resultData.confidence}%)`);
+    const summaryText = isUnknown
+      ? 'Inspection Complete: No Board Detected'
+      : `Inspection Complete: ${resultData.status} (${resultData.confidence}%)`;
+    showNotification(summaryText);
   };
 
   const startAnalysis = async (imageUrl, file) => {
@@ -148,6 +221,7 @@ const DefectoMCUDashboardLight = () => {
         processResult(resultData);
       } catch (error) {
         console.error(error);
+        setSystemState('idle');
         showNotification('Backend Error: Check Console');
       }
     }, 1400);
@@ -195,13 +269,15 @@ const DefectoMCUDashboardLight = () => {
       return;
     }
 
-    const headers = ['ID', 'Time', 'Status', 'Primary_Class', 'Verification', 'Total_Objects', 'Confidence'];
+    const headers = ['ID', 'Time', 'Result_Type', 'Status', 'Primary_Class', 'Verification', 'Defect_Count', 'Good_Count', 'Total_Objects', 'Confidence'];
     const csvContent = [
       headers.join(','),
-      ...logs.map(
-        (log) =>
-          `${log.id},${log.timestamp},${log.status},${log.details},${log.verification || 'Pending'},${log.all_detections?.length || 0},${log.confidence}%`,
-      ),
+      ...logs.map((log) => {
+        const logAll = log.all_detections || [];
+        const logDefectCount = log.summary?.defect_count ?? logAll.filter((d) => (d.is_defect ?? d.color !== 'green')).length;
+        const logGoodCount = log.summary?.good_count ?? logAll.filter((d) => !(d.is_defect ?? d.color !== 'green')).length;
+        return `${log.id},${log.timestamp},${getResultType(log)},${log.status},${log.details},${log.verification || 'Pending'},${logDefectCount},${logGoodCount},${logAll.length},${log.confidence}%`;
+      }),
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -233,14 +309,15 @@ const DefectoMCUDashboardLight = () => {
     ctx.fillText(`ID: ${currentResult.id}`, 24, 70);
     ctx.fillText(`Time: ${currentResult.timestamp}`, 24, 92);
 
-    ctx.font = '800 52px "IBM Plex Sans", sans-serif';
-    ctx.fillStyle = resultIsGood ? '#1b8f45' : '#d52f2f';
-    ctx.fillText(resultIsGood ? 'PASS' : 'FAIL', 24, 152);
+    ctx.font = '800 46px "IBM Plex Sans", sans-serif';
+    ctx.fillStyle = resultMeta?.canvasColor || '#1f2937';
+    ctx.fillText(resultMeta?.badge || 'UNKNOWN', 24, 150);
 
     ctx.font = '700 16px "IBM Plex Sans", sans-serif';
     ctx.fillStyle = '#1f2937';
-    ctx.fillText(`Primary Class: ${currentResult.details}`, 24, 182);
-    ctx.fillText(`Confidence: ${currentResult.confidence}%`, 24, 206);
+    ctx.fillText(`Status: ${currentResult.status}`, 24, 182);
+    ctx.fillText(`Primary Class: ${currentResult.details}`, 24, 208);
+    ctx.fillText(`Defects: ${defectDetections.length} | Good: ${goodDetections.length} | Confidence: ${currentResult.confidence}%`, 24, 234);
 
     const link = document.createElement('a');
     link.download = `${currentResult.id}_label.png`;
@@ -358,13 +435,16 @@ const DefectoMCUDashboardLight = () => {
                 </div>
               )}
 
-              {systemState === 'result' && currentResult && (
+              {systemState === 'result' && currentResult && resultMeta && (
                 <div className="absolute right-5 top-5 z-30 rounded-xl border border-white/60 bg-white/95 px-5 py-3 shadow-xl">
                   <p className="text-sm font-bold uppercase tracking-[0.18em] text-slate-500">Inspection Result</p>
-                  <p className={`text-3xl font-extrabold ${resultIsGood ? 'text-green-600' : 'text-red-600'}`}>
-                    {resultIsGood ? 'PASS' : 'FAIL'}
+                  <p className={`text-3xl font-extrabold ${resultMeta.textColor}`}>
+                    {resultMeta.badge}
                   </p>
-                  <p className="text-xl font-bold text-slate-700">{currentResult.confidence}% Confidence</p>
+                  <p className="text-xs font-bold text-slate-600">{resultMeta.subtitle}</p>
+                  {resultType !== 'unknown' && resultType !== 'error' && (
+                    <p className="mt-1 text-lg font-bold text-slate-700">{currentResult.confidence}% Confidence</p>
+                  )}
                 </div>
               )}
 
@@ -422,42 +502,61 @@ const DefectoMCUDashboardLight = () => {
         <section className="flex min-h-0 flex-col gap-5 xl:col-span-4">
           <div
             className={`rounded-3xl border-2 p-6 shadow-[0_14px_30px_rgba(33,58,79,0.14)] ${
-              !currentResult
+              !currentResult || !resultMeta
                 ? 'border-slate-300 bg-white'
-                : resultIsGood
-                  ? 'border-green-400 bg-[#eefaf1]'
-                  : 'border-red-400 bg-[#fff1f1]'
+                : resultMeta.cardClass
             }`}
           >
             <p className="text-sm font-extrabold uppercase tracking-[0.2em] text-slate-500">Inspection Result</p>
-            {!currentResult ? (
+            {!currentResult || !resultMeta ? (
               <div className="mt-5 flex items-center gap-3 text-lg font-semibold text-slate-500">
                 <Activity size={30} /> Waiting for sensor trigger...
               </div>
             ) : (
               <>
-                <div className={`mt-3 text-6xl font-black ${resultIsGood ? 'text-green-600' : 'text-red-600'}`}>
-                  {resultIsGood ? 'PASS' : 'FAIL'}
+                <div className={`mt-3 text-5xl font-black ${resultMeta.textColor}`}>
+                  {resultMeta.badge}
                 </div>
-                <p className="mt-2 text-2xl font-extrabold text-slate-800">{currentResult.confidence}% CONFIDENCE</p>
+                <p className="mt-1 text-sm font-bold uppercase tracking-[0.12em] text-slate-600">
+                  {resultMeta.subtitle}
+                </p>
+                <p className="mt-2 text-2xl font-extrabold text-slate-800">
+                  {resultType === 'unknown' ? 'NO DETECTIONS' : `${currentResult.confidence}% CONFIDENCE`}
+                </p>
                 <p className="mt-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-lg font-bold text-slate-700">
                   Class: {currentResult.details}
                 </p>
 
                 <div className="mt-4 rounded-xl border border-slate-300 bg-white p-3">
                   <p className="text-sm font-extrabold uppercase tracking-[0.15em] text-slate-500">
-                    Detected Defects ({detections.length})
+                    Detected Defects ({defectDetections.length})
                   </p>
                   <div className="custom-scrollbar mt-2 max-h-28 space-y-2 overflow-y-auto pr-1">
-                    {detections.length === 0 ? (
-                      <p className="text-base font-semibold text-green-700">No defect detected</p>
+                    {resultType === 'unknown' ? (
+                      <p className="text-base font-semibold text-amber-700">No board or component detected in frame</p>
+                    ) : defectDetections.length === 0 ? (
+                      <p className="text-base font-semibold text-green-700">No defects detected</p>
                     ) : (
-                      detections.map((d, i) => (
-                        <div key={`${d.class}-${i}`} className="flex items-center justify-between text-base">
-                          <span className={d.color === 'red' ? 'font-bold text-red-600' : 'font-bold text-green-600'}>{d.class}</span>
+                      defectDetections.map((d, i) => (
+                        <div key={`defect-${d.class}-${i}`} className="flex items-center justify-between text-base">
+                          <span className="font-bold text-red-600">{d.class}</span>
                           <span className="font-bold text-slate-600">{d.confidence}%</span>
                         </div>
                       ))
+                    )}
+
+                    {goodDetections.length > 0 && (
+                      <div className="border-t border-slate-200 pt-2">
+                        <p className="mb-1 text-xs font-extrabold uppercase tracking-[0.12em] text-slate-400">
+                          Good Components ({goodDetections.length})
+                        </p>
+                        {goodDetections.map((d, i) => (
+                          <div key={`good-${d.class}-${i}`} className="flex items-center justify-between text-base">
+                            <span className="font-bold text-green-600">{d.class}</span>
+                            <span className="font-bold text-slate-600">{d.confidence}%</span>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -521,31 +620,42 @@ const DefectoMCUDashboardLight = () => {
                   <p className="mt-2 text-lg font-semibold">No records yet</p>
                 </div>
               ) : (
-                logs.map((log, i) => (
-                  <div
-                    key={`${log.id}-${i}`}
-                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 transition-all hover:bg-white hover:shadow-sm"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`h-10 w-2 rounded-full ${log.color === 'green' ? 'bg-green-500' : 'bg-red-500'}`}></div>
-                      <div>
-                        <p className="text-base font-bold text-slate-800">{log.id}</p>
-                        <p className="text-sm font-semibold text-slate-500">
-                          {log.all_detections?.length || 0} detections
-                          {log.verification && (
-                            <span className={`ml-2 inline-flex items-center gap-1 font-bold ${log.verification === 'Correct' ? 'text-green-700' : 'text-orange-700'}`}>
-                              {log.verification === 'Correct' ? <CheckCheck size={14} /> : <AlertTriangle size={14} />}
-                              {log.verification}
-                            </span>
-                          )}
-                        </p>
+                logs.map((log, i) => {
+                  const logType = getResultType(log);
+                  const logMeta = RESULT_META[logType] || RESULT_META.error;
+                  const logAll = log.all_detections || [];
+                  const logDefectCount = log.summary?.defect_count ?? logAll.filter((d) => (d.is_defect ?? d.color !== 'green')).length;
+                  const logGoodCount = log.summary?.good_count ?? logAll.filter((d) => !(d.is_defect ?? d.color !== 'green')).length;
+                  const logDetailText = logType === 'unknown'
+                    ? 'No board detected'
+                    : `${logDefectCount} defect${logDefectCount === 1 ? '' : 's'}, ${logGoodCount} good`;
+
+                  return (
+                    <div
+                      key={`${log.id}-${i}`}
+                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 transition-all hover:bg-white hover:shadow-sm"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={`h-10 w-2 rounded-full ${logMeta.barClass}`}></div>
+                        <div>
+                          <p className="text-base font-bold text-slate-800">{log.id}</p>
+                          <p className="text-sm font-semibold text-slate-500">
+                            {logDetailText}
+                            {log.verification && (
+                              <span className={`ml-2 inline-flex items-center gap-1 font-bold ${log.verification === 'Correct' ? 'text-green-700' : 'text-orange-700'}`}>
+                                {log.verification === 'Correct' ? <CheckCheck size={14} /> : <AlertTriangle size={14} />}
+                                {log.verification}
+                              </span>
+                            )}
+                          </p>
+                        </div>
                       </div>
+                      <p className={`rounded-lg px-3 py-1 text-sm font-extrabold ${logMeta.pillClass}`}>
+                        {logMeta.badge}
+                      </p>
                     </div>
-                    <p className={`rounded-lg px-3 py-1 text-base font-extrabold ${log.color === 'green' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                      {log.color === 'green' ? 'PASS' : 'FAIL'}
-                    </p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
